@@ -107,17 +107,22 @@ def watch_loop(watch,baskets,threshold_override=None,interval_override=None,cool
     interval=interval_override or int(watch.get('poll_interval_seconds',30))
     cooldown=cooldown_override if cooldown_override is not None else int(watch.get('cooldown_seconds',900))
     if interval < 5 or cooldown < 0: raise ValueError('Polling interval must be >=5 and cooldown >=0')
+    initialized=False
     while True:
         events=[]
         for market in watch['markets']:
             product=market['product_id']; price=fetch_price(product)
-            entry=markets_state.setdefault(product,{'anchor_price':price,'anchor_set_at':now(),'last_trigger_epoch':0})
+            if product not in markets_state:
+                markets_state[product]={'anchor_price':price,'anchor_set_at':now(),'last_trigger_epoch':0}
+                initialized=True
+            entry=markets_state[product]
             anchor=float(entry['anchor_price']); change=pct_change(price,anchor)
             threshold=threshold_override if threshold_override is not None else float(market['threshold_pct'])
             elapsed=time.time()-float(entry.get('last_trigger_epoch',0))
             print('[{}] {}=${:,.6f} anchor=${:,.6f} move={:+.3f}% threshold={:.2f}%'.format(now(),product,price,anchor,change,threshold),flush=True)
             if abs(change)>=threshold and elapsed>=cooldown:
                 events.append({'product_id':product,'price':price,'anchor_price':anchor,'change_pct':round(change,4),'threshold_pct':threshold,'baskets':market['baskets'],'triggered_at':now(),'trigger':'volatility'})
+        if initialized: save_state(state)
         if events:
             max_events=int(watch.get('max_events_per_run',3)); events=events[:max_events]
             exit_code,raw_name=launch(events,baskets)
