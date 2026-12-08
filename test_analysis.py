@@ -23,6 +23,23 @@ class RouterTests(unittest.TestCase):
             self.assertEqual(watch['markets'][0]['product_id'],'BTC-USD')
             self.assertIn('retail',baskets)
 
+    def test_load_inputs_rejects_http_and_private_urls(self):
+        for url in ('http://example.com', 'https://localhost/admin', 'https://127.0.0.1/'):
+            with self.subTest(url=url), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory)
+                (root/'watch.json').write_text(json.dumps({'markets':[{'product_id':'BTC-USD','threshold_pct':3,'baskets':['retail']}]}))
+                (root/'basket.json').write_text(json.dumps({'baskets':{'retail':[{'name':'Bad URL','urls':[url]}]}}))
+                with self.assertRaises(ValueError):
+                    drizzy.load_inputs(root/'watch.json',root/'basket.json')
+
+    def test_load_inputs_rejects_boolean_threshold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'watch.json').write_text(json.dumps({'markets':[{'product_id':'BTC-USD','threshold_pct':True,'baskets':['retail']}]}))
+            (root/'basket.json').write_text(json.dumps({'baskets':{'retail':[]}}))
+            with self.assertRaises(ValueError):
+                drizzy.load_inputs(root/'watch.json',root/'basket.json')
+
     def test_load_inputs_rejects_unknown_basket(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
