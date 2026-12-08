@@ -22,6 +22,7 @@ def fetch_price(product_id):
     return price
 
 def load_json(path):
+    path = Path(path)
     try: return json.loads(path.read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc: raise ValueError('Cannot load {}: {}'.format(path, exc)) from exc
 
