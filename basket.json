@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "name": "Everyday laptop",
+      "description": "14-inch laptop, 16GB RAM, 512GB SSD",
+      "urls": [
+        "https://www.bestbuy.com/site/searchpage.jsp?st=14+inch+laptop+16gb+512gb"
+      ]
+    },
+    {
+      "name": "Wireless headphones",
+      "description": "Over-ear wireless noise-cancelling headphones",
+      "urls": [
+        "https://www.bestbuy.com/site/searchpage.jsp?st=wireless+noise+cancelling+headphones"
+      ]
+    },
+    {
+      "name": "Whole-bean coffee",
+      "description": "One-pound bag of medium-roast whole-bean coffee",
+      "urls": [
+        "https://www.target.com/s?searchTerm=whole+bean+coffee"
+      ]
+    },
+    {
+      "name": "Running shoes",
+      "description": "Neutral daily running shoes",
+      "urls": [
+        "https://www.nike.com/w/mens-running-shoes-37v7jznik1zy7ok"
+      ]
+    }
+  ]
+}
