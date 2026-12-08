@@ -24,7 +24,7 @@ These are configurable experiment triggers, not claims that a coin's move predic
 
 ## Run
 
-Requires Python 3.10+ and an installed/authenticated Factory Droid CLI.
+Requires Python 3.10+ and an installed/authenticated Factory Droid CLI. Droid runs in its default read-only mode; explicitly set `DRIZZY_DROID_AUTO=low` only if your workflow needs low-risk local edits.
 
 ```bash
 python3 -m unittest -v
