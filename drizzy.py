@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Multi-market volatility router for Factory Droid research runs."""
 from __future__ import annotations
-import argparse, json, os, shutil, subprocess, sys, time, urllib.error, urllib.request
+import argparse, ipaddress, json, math, os, shutil, subprocess, sys, time, urllib.error, urllib.request
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def fetch_price(product_id):
     req = urllib.request.Request(COINBASE.format(product_id), headers={'User-Agent':'drizzy-droid/2.0','Accept':'application/json'})
     with urllib.request.urlopen(req, timeout=12) as response: payload = json.loads(response.read().decode('utf-8'))
     price = float(payload['data']['amount'])
-    if price <= 0: raise ValueError('Non-positive spot price for ' + product_id)
+    if not math.isfinite(price) or price <= 0: raise ValueError('Non-positive or non-finite spot price for ' + product_id)
     return price
 
 def load_json(path):
@@ -27,25 +28,62 @@ def load_json(path):
     except (OSError, json.JSONDecodeError) as exc: raise ValueError('Cannot load {}: {}'.format(path, exc)) from exc
 
 def load_inputs(watchlist_path, basket_path):
-    watch = load_json(watchlist_path); basket_config = load_json(basket_path)
+    watch = load_json(watchlist_path)
+    basket_config = load_json(basket_path)
     markets = watch.get('markets') if isinstance(watch, dict) else None
     baskets = basket_config.get('baskets') if isinstance(basket_config, dict) else None
-    if not isinstance(markets, list) or not markets: raise ValueError('watchlist needs a non-empty markets array')
-    if not isinstance(baskets, dict) or not baskets: raise ValueError('basket config needs named baskets')
+    if not isinstance(markets, list) or not markets:
+        raise ValueError('watchlist needs a non-empty markets array')
+    if not isinstance(baskets, dict) or not baskets:
+        raise ValueError('basket config needs named baskets')
     seen = set()
     for market in markets:
-        product = market.get('product_id'); threshold = market.get('threshold_pct'); names = market.get('baskets')
-        if product in seen: raise ValueError('Duplicate market product_id: ' + str(product))
+        if not isinstance(market, dict):
+            raise ValueError('Each market entry must be an object')
+        product = market.get('product_id')
+        threshold = market.get('threshold_pct')
+        names = market.get('baskets')
+        if not isinstance(product, str) or not product.endswith('-USD') or not product.replace('-', '').isalnum():
+            raise ValueError('Invalid Coinbase USD product_id: ' + str(product))
+        if product in seen:
+            raise ValueError('Duplicate market product_id: ' + product)
         seen.add(product)
-        if not isinstance(threshold, (int,float)) or threshold <= 0: raise ValueError('Invalid threshold for ' + str(product))
-        if not isinstance(names, list) or not names: raise ValueError('Market must route to at least one basket')
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or threshold <= 0:
+            raise ValueError('Invalid threshold for ' + product)
+        if not isinstance(names, list) or not names or any(not isinstance(name, str) for name in names):
+            raise ValueError('Market must route to one or more named baskets')
+        if len(names) != len(set(names)):
+            raise ValueError('Duplicate basket route for ' + product)
         for name in names:
-            if name not in baskets: raise ValueError('Unknown basket {} for {}'.format(name, product))
+            if name not in baskets:
+                raise ValueError('Unknown basket {} for {}'.format(name, product))
     for name, items in baskets.items():
-        if not isinstance(items, list): raise ValueError('Basket {} must be an array'.format(name))
+        if not isinstance(name, str) or not isinstance(items, list):
+            raise ValueError('Basket names must map to arrays')
         for item in items:
-            if not isinstance(item, dict) or not item.get('name') or not item.get('urls'): raise ValueError('Invalid item in basket ' + name)
-            if any(not str(url).startswith(('https://','http://')) for url in item['urls']): raise ValueError('Non-http(s) URL in basket ' + name)
+            if not isinstance(item, dict) or not isinstance(item.get('name'), str) or not item['name'].strip():
+                raise ValueError('Invalid item in basket ' + name)
+            urls = item.get('urls')
+            if not isinstance(urls, list) or not urls:
+                raise ValueError('Each basket item needs a non-empty URLs array: ' + item['name'])
+            for url in urls:
+                if not isinstance(url, str):
+                    raise ValueError('Basket URLs must be strings')
+                parsed = urlsplit(url)
+                if parsed.scheme.lower() != 'https' or not parsed.hostname or parsed.username or parsed.password:
+                    raise ValueError('Only public HTTPS URLs without credentials are allowed: ' + url)
+                host = parsed.hostname.lower().rstrip('.')
+                if host == 'localhost' or host.endswith(('.localhost', '.local', '.internal')):
+                    raise ValueError('Local/private host is not allowed: ' + host)
+                try:
+                    address = ipaddress.ip_address(host)
+                    if not address.is_global:
+                        raise ValueError('Non-public IP is not allowed: ' + host)
+                except ValueError as exc:
+                    if 'Non-public IP' in str(exc):
+                        raise
+                    if '.' not in host:
+                        raise ValueError('Invalid public hostname: ' + host)
     return watch, baskets
 
 def pct_change(current, anchor):
@@ -105,7 +143,7 @@ def scan_once(watch,baskets,market_filter=None):
 
 def watch_loop(watch,baskets,threshold_override=None,interval_override=None,cooldown_override=None):
     state=load_state(); markets_state=state['markets']
-    interval=interval_override or int(watch.get('poll_interval_seconds',30))
+    interval=int(watch.get('poll_interval_seconds',30)) if interval_override is None else interval_override
     cooldown=cooldown_override if cooldown_override is not None else int(watch.get('cooldown_seconds',900))
     if interval < 5 or cooldown < 0: raise ValueError('Polling interval must be >=5 and cooldown >=0')
     daily_cap=int(watch.get('max_runs_per_utc_day',4))
