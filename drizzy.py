@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Watch BTC/USD and launch a Droid product-price scan after a 3% move."""
 from __future__ import annotations
-import argparse, json, os, shutil, subprocess, sys, time, urllib.request
+import argparse, json, os, shutil, subprocess, sys, time, urllib.error, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -106,5 +106,4 @@ def main():
             time.sleep(args.interval)
 
 if __name__ == '__main__':
-    import urllib.error
     raise SystemExit(main())
