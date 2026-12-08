@@ -191,8 +191,6 @@ def build_demo_events(watch):
         multiplier = moves.get(product, 1.25)
         anchor = 100.0
         change = float(market['threshold_pct']) * multiplier
-        if product == 'ETH-USD':
-            change = -change
         current = anchor * (1.0 + change / 100.0)
         events.append({
             'product_id': product, 'price': round(current, 6), 'anchor_price': anchor,
