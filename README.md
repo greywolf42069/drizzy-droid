@@ -1,33 +1,76 @@
 # Drizzy Droid
 
-A tiny BTC-volatility-triggered price research runner for Factory Droid.
+A multi-market event router that launches Factory Droid research jobs when crypto markets move sharply.
 
-## What it does
+## Architecture
 
-- Polls Coinbase's public BTC/USD spot endpoint (no API key).
-- Saves an anchor price on first launch.
-- When BTC moves at least 3% up or down from that anchor, launches one headless `droid exec` research run.
-- Droid visits the product URLs in `basket.json`, extracts displayed prices, and reports unavailable/ambiguous pages instead of guessing.
-- A deterministic second stage validates the agent's JSON, compares prices against prior scans (same item + variant + currency), and writes a Markdown intelligence report.
-- Run telemetry (Factory credits when supplied, tokens, duration, session ID) is retained alongside up to 100 scan snapshots.
-- Resets the anchor after a trigger and enforces a cooldown to avoid repeated runs.
+1. **Market watcher** polls Coinbase's public spot endpoint (no exchange key).
+2. **Event router** keeps independent anchors and cooldowns for BTC, ETH, and SOL.
+3. **Research baskets** route each market event to a focused group of public pricing pages.
+4. **Droid** visits the selected URLs and returns structured price observations.
+5. **Deterministic analyzer** validates observations, compares like-for-like prices, and writes Markdown reports plus JSON history.
+6. **Budget guardrail** limits the watcher to a configurable number of Droid runs per UTC day.
+
+Default routes in `watchlist.json`:
+
+| Market | Threshold | Research basket |
+|---|---:|---|
+| BTC-USD | 3% | Retail prices |
+| ETH-USD | 3% | AI API pricing |
+| SOL-USD | 5% | Cloud GPU pricing |
+
+These are configurable experiment triggers, not claims that a coin's move predicts changes in those markets.
 
 ## Run
 
 Requires Python 3.10+ and an installed/authenticated Factory Droid CLI.
 
 ```bash
-python3 drizzy.py --config basket.json
+python3 -m unittest -v
+python3 drizzy.py --price
+python3 drizzy.py --status
+python3 drizzy.py
 ```
 
-Run a scan immediately: `python3 drizzy.py --once`
+Run a manual research pass across all configured markets:
 
-Check BTC spot: `python3 drizzy.py --price`
+```bash
+python3 drizzy.py --once
+```
 
-Edit `basket.json` to choose the product basket and public product/search pages. Respect site terms, robots rules, and rate limits. The tool never buys anything or signs in.
+Run only one market's basket:
 
-Each successful scan creates a raw Droid JSON file, a `.report.md` comparison report, and updates `runs/history.json`. Run the local checks with `python3 -m unittest -v`.
+```bash
+python3 drizzy.py --once --market ETH-USD
+```
 
-Optional environment variables: `DRIZZY_DROID_COMMAND` (default `droid`), `DRIZZY_DROID_MODEL`, and `DRIZZY_DROID_AUTO` (default `low`). The watcher stores its anchor in `.drizzy-state.json` and reports in `runs/`.
+Override runtime controls:
 
-This is a simple percentage-from-anchor trigger, not a statistical volatility model. Coinbase spot is a reference feed, not an execution price. Factory usage and promotional credits depend on account/event terms; this repo cannot guarantee free credits.
+```bash
+python3 drizzy.py --threshold 4 --interval 60 --cooldown 1800
+```
+
+## Configuration
+
+- `watchlist.json`: market products, thresholds, basket routes, polling interval, cooldown, max events per run, and daily Droid run cap.
+- `basket.json`: named baskets of products/services and public URLs.
+
+Add or remove markets and baskets by editing these files. The config loader rejects unknown basket routes, duplicate market IDs, invalid thresholds, and non-HTTP(S) URLs.
+
+## Output and history
+
+Each Droid run writes a raw JSON response under `runs/`, a Markdown comparison report, and a snapshot in `runs/history.json`. The analyzer compares only matching item + variant + currency + billing unit, so a per-hour GPU price is never compared with a per-month plan. It records Factory usage fields when Droid supplies them; it does not assume credits are free or guaranteed.
+
+The watcher stores per-market anchors and up to 200 trigger records in `.drizzy-state.json`. `--status` inspects this state without calling Droid.
+
+## Safety and operating limits
+
+- Read-only research: no purchases, carts, account logins, or form submissions.
+- Uses public pages and respects site terms, access controls, and rate limits.
+- Coinbase spot is a reference feed, not an execution price.
+- Default global cap: four Droid runs per UTC day. Change `max_runs_per_utc_day` in `watchlist.json` deliberately.
+- A 3% threshold is a simple absolute move from the saved anchor, not a statistical volatility estimator or trading signal.
+
+## CI
+
+GitHub Actions compiles the Python modules, runs unit tests, and validates the market/basket configuration on Python 3.10, 3.11, and 3.12.
