@@ -1,0 +1,5 @@
+{
+  "type": "result",
+  "result": "{\"observations\":[{\"name\":\"H100 80GB GPU rental\",\"price\":2.29,\"currency\":\"USD\",\"unit\":\"per hour\",\"variant\":\"H100 80GB on-demand\",\"url\":\"https://runpod.io/pricing\",\"observed_at\":\"2030-01-01T00:15:00Z\",\"status\":\"available\",\"notes\":\"Synthetic fixture; not a live quote\"}],\"source_proposals\":[{\"name\":\"Example GPU price index\",\"url\":\"https://example.org/gpu-pricing\",\"category\":\"cloud_compute\",\"proposed_basket\":\"cloud_compute\",\"reason\":\"Synthetic candidate for testing the review queue\",\"evidence\":\"Synthetic fixture only\"}]}",
+  "usage": {}
+}
