@@ -11,7 +11,8 @@ class RouterTests(unittest.TestCase):
         self.assertAlmostEqual(drizzy.pct_change(97,100),-3.0)
 
     def test_pct_change_rejects_zero_anchor(self):
-        with self.assertRaises(ValueError): drizzy.pct_change(100,0)
+        with self.assertRaises(ValueError):
+            drizzy.pct_change(100,0)
 
     def test_load_inputs_validates_market_routes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -27,26 +28,61 @@ class RouterTests(unittest.TestCase):
             root=Path(directory)
             (root/'watch.json').write_text(json.dumps({'markets':[{'product_id':'BTC-USD','threshold_pct':3,'baskets':['missing']}]}))
             (root/'basket.json').write_text(json.dumps({'baskets':{'retail':[]}}))
-            with self.assertRaises(ValueError): drizzy.load_inputs(root/'watch.json',root/'basket.json')
+            with self.assertRaises(ValueError):
+                drizzy.load_inputs(str(root/'watch.json'),str(root/'basket.json'))
 
 class AnalysisTests(unittest.TestCase):
-    def test_reads_droid_json_envelope(self):
+    def test_reads_legacy_droid_json_array(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'run.json'
-            path.write_text(json.dumps({'type':'result','result':'[{"name":"GPU","price":1.25,"currency":"USD","unit":"per hour","status":"available"}]'}))
-            rows=analysis.load_result(path)
-            self.assertEqual(rows[0]['name'],'GPU')
+            path.write_text(json.dumps([{'name':'GPU','price':1.25,'currency':'USD','unit':'per hour','status':'available'}]))
+            self.assertEqual(analysis.load_result(path)[0]['name'],'GPU')
+
+    def test_reads_observations_and_source_proposals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'run.json'
+            result={'observations':[{'name':'GPU','price':1.25,'status':'available'}],
+                    'source_proposals':[{'name':'New source','url':'https://example.org/pricing','reason':'Published GPU pricing'}]}
+            path.write_text(json.dumps({'type':'result','result':json.dumps(result)}))
+            observations,proposals=analysis.parse_payload(path)
+            self.assertEqual(observations[0]['name'],'GPU')
+            self.assertEqual(proposals[0]['name'],'New source')
+
+    def test_rejects_non_public_source_urls(self):
+        self.assertEqual(analysis.safe_source_url('https://Example.com/pricing'),'https://example.com/pricing')
+        for url in ('http://example.com','https://localhost/admin','https://127.0.0.1/','https://user:pass@example.com'):
+            self.assertIsNone(analysis.safe_source_url(url))
+
+    def test_source_queue_requires_review_and_deduplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_runs,old_queue=analysis.RUNS,analysis.SOURCE_QUEUE
+            analysis.RUNS=Path(directory)
+            analysis.SOURCE_QUEUE=Path(directory)/'source_candidates.json'
+            try:
+                proposals=[{'name':'New source','url':'https://example.org/pricing','reason':'Published prices'}]
+                added,queue=analysis.update_source_queue(proposals,'fixture.json')
+                self.assertEqual(len(added),1)
+                self.assertEqual(queue[0]['status'],'pending_review')
+                added_again,queue_again=analysis.update_source_queue(proposals,'fixture2.json')
+                self.assertEqual(added_again,[])
+                self.assertEqual(len(queue_again),1)
+            finally:
+                analysis.RUNS,analysis.SOURCE_QUEUE=old_runs,old_queue
 
     def test_non_finite_prices_are_rejected(self):
         rows=analysis.normalize([{'name':'Bad','price':'NaN','currency':'USD','status':'available'}],Path('fixture.json'))
         self.assertIsNone(rows[0]['price'])
         self.assertEqual(rows[0]['status'],'invalid_price')
 
+    def test_boolean_prices_are_rejected(self):
+        rows=analysis.normalize([{'name':'Bad','price':True,'currency':'USD','status':'available'}],Path('fixture.json'))
+        self.assertIsNone(rows[0]['price'])
+        self.assertEqual(rows[0]['status'],'invalid_price')
+
     def test_price_key_includes_unit_and_variant(self):
         base={'name':'GPU','variant':'H100','currency':'USD','unit':'per hour'}
-        other_unit={**base,'unit':'per month'}
-        other_variant={**base,'variant':'A100'}
-        self.assertNotEqual(analysis.key(base),analysis.key(other_unit))
-        self.assertNotEqual(analysis.key(base),analysis.key(other_variant))
+        self.assertNotEqual(analysis.key(base),analysis.key({**base,'unit':'per month'}))
+        self.assertNotEqual(analysis.key(base),analysis.key({**base,'variant':'A100'}))
 
-if __name__=='__main__': unittest.main()
+if __name__=='__main__':
+    unittest.main()
