@@ -16,13 +16,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: \${{ matrix.python-version }}
+          python-version: ${{ matrix.python-version }}
       - name: Compile
         run: python -m compileall -q drizzy.py drizzy_analysis.py test_analysis.py
       - name: Unit tests
         run: python -m unittest -v
       - name: Validate configuration
-        run: python -c "import drizzy; w,b=drizzy.load_inputs('watchlist.json','basket.json'); print(f'{len(w[\"markets\"])} markets; {len(b)} baskets')"
+        run: python -c "import drizzy; w,b=drizzy.load_inputs('watchlist.json','basket.json'); print(f'{len(w["markets"])} markets; {len(b)} baskets')"
   offline-demo:
     runs-on: ubuntu-latest
     steps:
