@@ -49,7 +49,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("raw_file", type=Path)
     args = parser.parse_args()
+    envelope = json.loads(args.raw_file.read_text(encoding="utf-8"))
     rows = normalize(load_result(args.raw_file), args.raw_file)
+    usage = envelope.get("usage", {}) if isinstance(envelope, dict) else {}
+    run_meta = {"session_id": envelope.get("session_id") if isinstance(envelope, dict) else None,
+                "duration_ms": envelope.get("duration_ms") if isinstance(envelope, dict) else None,
+                "num_turns": envelope.get("num_turns") if isinstance(envelope, dict) else None,
+                "factory_credits": usage.get("factory_credits") if isinstance(usage, dict) else None,
+                "input_tokens": usage.get("input_tokens") if isinstance(usage, dict) else None,
+                "output_tokens": usage.get("output_tokens") if isinstance(usage, dict) else None}
     RUNS.mkdir(exist_ok=True)
     history = json.loads(HISTORY.read_text(encoding="utf-8")) if HISTORY.exists() else []
     previous = {}
@@ -65,10 +73,12 @@ def main():
             if abs(row["change_pct"]) >= 1:
                 changes.append(row)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    entry = {"scanned_at": stamp, "source_file": args.raw_file.name, "items": rows}
+    entry = {"scanned_at": stamp, "source_file": args.raw_file.name, "run": run_meta, "items": rows}
     history.append(entry)
     HISTORY.write_text(json.dumps(history[-100:], indent=2) + "\n", encoding="utf-8")
     lines = ["# Drizzy price intelligence", "", f"Scan: {stamp}", f"Items parsed: {len(rows)}",
+             f"Factory credits reported: {run_meta.get('factory_credits') if run_meta.get('factory_credits') is not None else 'not supplied'}",
+             f"Droid duration: {run_meta.get('duration_ms')} ms" if run_meta.get("duration_ms") is not None else "Droid duration: not supplied",
              f"Comparable price moves >= 1%: {len(changes)}", "",
              "| Item | Current | Previous | Change | Status | Source |",
              "|---|---:|---:|---:|---|---|"]
