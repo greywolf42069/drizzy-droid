@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watch BTC/USD and launch a Droid product-price scan after a 3% move."""
+"""Multi-market volatility router for Factory Droid research runs."""
 from __future__ import annotations
 import argparse, json, os, shutil, subprocess, sys, time, urllib.error, urllib.request
 from datetime import datetime, timezone
@@ -8,107 +8,148 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / '.drizzy-state.json'
 RUNS = ROOT / 'runs'
-SPOT_URL = 'https://api.coinbase.com/v2/prices/BTC-USD/spot'
+COINBASE = 'https://api.coinbase.com/v2/prices/{}/spot'
 
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+def now(): return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
-def btc_price():
-    req = urllib.request.Request(SPOT_URL, headers={'User-Agent': 'drizzy-droid/0.1', 'Accept': 'application/json'})
-    with urllib.request.urlopen(req, timeout=12) as response:
-        payload = json.loads(response.read().decode('utf-8'))
+def fetch_price(product_id):
+    if not isinstance(product_id, str) or not product_id.endswith('-USD') or not product_id.replace('-', '').isalnum():
+        raise ValueError('Invalid Coinbase product_id: ' + str(product_id))
+    req = urllib.request.Request(COINBASE.format(product_id), headers={'User-Agent':'drizzy-droid/2.0','Accept':'application/json'})
+    with urllib.request.urlopen(req, timeout=12) as response: payload = json.loads(response.read().decode('utf-8'))
     price = float(payload['data']['amount'])
-    if price <= 0: raise ValueError('BTC spot price must be positive')
+    if price <= 0: raise ValueError('Non-positive spot price for ' + product_id)
     return price
 
-def load_config(path):
-    config = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(config, dict) or not isinstance(config.get('items'), list) or not config['items']:
-        raise ValueError('Config must contain a non-empty items array')
-    for item in config['items']:
-        if not item.get('name') or not item.get('urls'): raise ValueError('Every item needs name and urls')
-        if any(not str(u).startswith(('https://', 'http://')) for u in item['urls']):
-            raise ValueError('Basket URLs must use http or https')
-    return config
+def load_json(path):
+    try: return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as exc: raise ValueError('Cannot load {}: {}'.format(path, exc)) from exc
 
-def read_state():
-    try: return json.loads(STATE.read_text(encoding='utf-8'))
-    except FileNotFoundError: return {}
-    except (OSError, json.JSONDecodeError): raise RuntimeError('State file is unreadable; inspect or remove .drizzy-state.json')
+def load_inputs(watchlist_path, basket_path):
+    watch = load_json(watchlist_path); basket_config = load_json(basket_path)
+    markets = watch.get('markets') if isinstance(watch, dict) else None
+    baskets = basket_config.get('baskets') if isinstance(basket_config, dict) else None
+    if not isinstance(markets, list) or not markets: raise ValueError('watchlist needs a non-empty markets array')
+    if not isinstance(baskets, dict) or not baskets: raise ValueError('basket config needs named baskets')
+    seen = set()
+    for market in markets:
+        product = market.get('product_id'); threshold = market.get('threshold_pct'); names = market.get('baskets')
+        if product in seen: raise ValueError('Duplicate market product_id: ' + str(product))
+        seen.add(product)
+        if not isinstance(threshold, (int,float)) or threshold <= 0: raise ValueError('Invalid threshold for ' + str(product))
+        if not isinstance(names, list) or not names: raise ValueError('Market must route to at least one basket')
+        for name in names:
+            if name not in baskets: raise ValueError('Unknown basket {} for {}'.format(name, product))
+    for name, items in baskets.items():
+        if not isinstance(items, list): raise ValueError('Basket {} must be an array'.format(name))
+        for item in items:
+            if not isinstance(item, dict) or not item.get('name') or not item.get('urls'): raise ValueError('Invalid item in basket ' + name)
+            if any(not str(url).startswith(('https://','http://')) for url in item['urls']): raise ValueError('Non-http(s) URL in basket ' + name)
+    return watch, baskets
 
-def save_state(data):
+def pct_change(current, anchor):
+    if anchor <= 0: raise ValueError('Anchor must be positive')
+    return (current / anchor - 1.0) * 100.0
+
+def load_state():
+    if not STATE.exists(): return {'markets':{}, 'events':[]}
+    state = load_json(STATE)
+    if not isinstance(state, dict): raise ValueError('State root must be an object')
+    state.setdefault('markets',{}); state.setdefault('events',[])
+    return state
+
+def save_state(state):
     tmp = STATE.with_suffix('.tmp')
-    tmp.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    tmp.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
     tmp.replace(STATE)
 
-def prompt_for(config, price, anchor, change):
-    basket = json.dumps(config['items'], indent=2, ensure_ascii=False)
-    return (
-        'A BTC/USD trigger fired. Trigger price: ${:,.2f}; prior anchor: ${:,.2f}; move: {:+.2f}%; time UTC: {}.\n\n'.format(price, anchor, change, now()) +
-        'Visit every configured URL using available browser/web tools. For each item extract the displayed current price, currency, exact variant, source URL, and observation time. '
-        'If blocked, login-gated, unavailable, or ambiguous, report that status; never guess. Do not sign in, buy, add to cart, or submit forms. '
-        'Return ONLY a valid JSON array, with no Markdown fences or prose. Each element must have name, price (number or null), currency, variant, url, observed_at, and status. Use status=available only when a price is visibly confirmed.\n\nBasket:\n' + basket
-    )
+def make_prompt(events, baskets):
+    names = sorted({name for event in events for name in event['baskets']})
+    selected = {name:baskets[name] for name in names}
+    return ('Drizzy multi-market research event. Timestamp UTC: {}.\n'.format(now()) +
+      'Market events: {}\n\n'.format(json.dumps(events, indent=2)) +
+      'Research baskets: {}\n\n'.format(json.dumps(selected, indent=2, ensure_ascii=False)) +
+      'For every configured URL, use available browser/web tools to inspect public pricing. Capture exact product/model/plan/variant, displayed price, currency, billing unit (per token, per hour, per month, etc.), source URL, observed_at, and status. ' +
+      'For API pricing, distinguish input/output, cached/uncached, and batch pricing where shown. For GPUs, record GPU model, VRAM if published, hourly rate, and availability if visible. For retail, record exact variant. ' +
+      'Never infer missing prices, normalize unlike billing units into one number, sign in, buy, add to cart, or submit forms. Respect site terms and rate limits. ' +
+      'Return ONLY a JSON array. Each object must contain name, price (number or null), currency, unit, variant, url, observed_at, status, and notes. Mark blocked/ambiguous/unavailable honestly.')
 
-def launch(config, price, anchor, change):
-    command_name = os.environ.get('DRIZZY_DROID_COMMAND', 'droid')
+def launch(events, baskets):
+    command_name = os.environ.get('DRIZZY_DROID_COMMAND','droid')
     executable = shutil.which(command_name) if '/' not in command_name else command_name
-    if not executable or ('/' in command_name and not Path(executable).is_file()):
-        raise RuntimeError('Droid CLI not found. Install/authenticate droid or set DRIZZY_DROID_COMMAND.')
-    cmd = [executable, 'exec', '--auto', os.environ.get('DRIZZY_DROID_AUTO', 'low'), '--output-format', 'json']
+    if not executable or ('/' in command_name and not Path(executable).is_file()): raise RuntimeError('Droid CLI not found; install/authenticate it or set DRIZZY_DROID_COMMAND')
+    cmd = [executable,'exec','--auto',os.environ.get('DRIZZY_DROID_AUTO','low'),'--output-format','json']
     model = os.environ.get('DRIZZY_DROID_MODEL')
-    if model: cmd += ['--model', model]
-    cmd.append(prompt_for(config, price, anchor, change))
+    if model: cmd += ['--model',model]
+    cmd.append(make_prompt(events,baskets))
     RUNS.mkdir(exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    report = RUNS / ('price-scan-' + stamp + '.json')
-    print('[{}] launching Droid -> {}'.format(now(), report), flush=True)
-    with report.open('w', encoding='utf-8') as output:
-        result = subprocess.run(cmd, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, check=False)
-    print('[{}] Droid exit={} report={}'.format(now(), result.returncode, report), flush=True)
+    raw = RUNS / ('research-' + stamp + '.json')
+    with raw.open('w',encoding='utf-8') as output:
+        result = subprocess.run(cmd,cwd=ROOT,stdout=output,stderr=subprocess.STDOUT,check=False)
+    print('[{}] Droid exit={} raw={}'.format(now(),result.returncode,raw),flush=True)
     if result.returncode == 0:
-        analyzer = ROOT / 'drizzy_analysis.py'
-        checked = subprocess.run([sys.executable, str(analyzer), str(report)], cwd=ROOT, check=False)
-        if checked.returncode != 0:
-            print('Warning: deterministic analysis failed; raw Droid output retained.', file=sys.stderr)
-    return result.returncode
+        checked = subprocess.run([sys.executable,str(ROOT/'drizzy_analysis.py'),str(raw)],cwd=ROOT,check=False)
+        if checked.returncode: print('Analysis failed; raw run retained.',file=sys.stderr)
+    return result.returncode, raw.name
+
+def scan_once(watch,baskets,market_filter=None):
+    events=[]
+    for market in watch['markets']:
+        if market_filter and market['product_id'] != market_filter: continue
+        price=fetch_price(market['product_id'])
+        events.append({'product_id':market['product_id'],'price':price,'anchor_price':price,'change_pct':0.0,'threshold_pct':market['threshold_pct'],'baskets':market['baskets'],'triggered_at':now(),'trigger':'manual_once'})
+    if not events: raise ValueError('No markets matched --market')
+    return launch(events,baskets)[0]
+
+def watch_loop(watch,baskets,threshold_override=None,interval_override=None,cooldown_override=None):
+    state=load_state(); markets_state=state['markets']
+    interval=interval_override or int(watch.get('poll_interval_seconds',30))
+    cooldown=cooldown_override if cooldown_override is not None else int(watch.get('cooldown_seconds',900))
+    if interval < 5 or cooldown < 0: raise ValueError('Polling interval must be >=5 and cooldown >=0')
+    while True:
+        events=[]
+        for market in watch['markets']:
+            product=market['product_id']; price=fetch_price(product)
+            entry=markets_state.setdefault(product,{'anchor_price':price,'anchor_set_at':now(),'last_trigger_epoch':0})
+            anchor=float(entry['anchor_price']); change=pct_change(price,anchor)
+            threshold=threshold_override if threshold_override is not None else float(market['threshold_pct'])
+            elapsed=time.time()-float(entry.get('last_trigger_epoch',0))
+            print('[{}] {}=${:,.6f} anchor=${:,.6f} move={:+.3f}% threshold={:.2f}%'.format(now(),product,price,anchor,change,threshold),flush=True)
+            if abs(change)>=threshold and elapsed>=cooldown:
+                events.append({'product_id':product,'price':price,'anchor_price':anchor,'change_pct':round(change,4),'threshold_pct':threshold,'baskets':market['baskets'],'triggered_at':now(),'trigger':'volatility'})
+        if events:
+            max_events=int(watch.get('max_events_per_run',3)); events=events[:max_events]
+            exit_code,raw_name=launch(events,baskets)
+            for event in events:
+                entry=markets_state[event['product_id']]; entry.update({'anchor_price':event['price'],'anchor_set_at':now(),'last_trigger_epoch':time.time(),'last_trigger_at':now()})
+            state['events']=(state.get('events',[])+[{'events':events,'raw_run':raw_name,'droid_exit_code':exit_code,'recorded_at':now()}])[-200:]
+            save_state(state)
+        time.sleep(interval)
 
 def main():
-    parser = argparse.ArgumentParser(description='Run a basket price scan when BTC moves 3%.')
-    parser.add_argument('--config', type=Path, default=ROOT / 'basket.json')
-    parser.add_argument('--threshold', type=float, default=3.0)
-    parser.add_argument('--interval', type=int, default=30)
-    parser.add_argument('--cooldown', type=int, default=900)
-    parser.add_argument('--once', action='store_true', help='Run a scan immediately')
-    parser.add_argument('--price', action='store_true', help='Print BTC spot and exit')
-    args = parser.parse_args()
-    if args.threshold <= 0 or args.interval < 5 or args.cooldown < 0: parser.error('invalid threshold, interval, or cooldown')
-    config = load_config(args.config)
-    price = btc_price()
+    parser=argparse.ArgumentParser(description='Route BTC/ETH/SOL volatility events into targeted Droid research baskets.')
+    parser.add_argument('--watchlist',type=Path,default=ROOT/'watchlist.json')
+    parser.add_argument('--config',type=Path,default=ROOT/'basket.json')
+    parser.add_argument('--threshold',type=float,help='Override every market threshold for this process')
+    parser.add_argument('--interval',type=int,help='Override polling interval in seconds')
+    parser.add_argument('--cooldown',type=int,help='Override per-market cooldown in seconds')
+    parser.add_argument('--once',action='store_true',help='Run a manual scan immediately')
+    parser.add_argument('--market',help='With --once, scan only BTC-USD, ETH-USD, or SOL-USD')
+    parser.add_argument('--price',action='store_true',help='Print current prices for all configured markets')
+    args=parser.parse_args()
+    if args.threshold is not None and args.threshold<=0: parser.error('--threshold must be positive')
+    watch,baskets=load_inputs(args.watchlist,args.config)
     if args.price:
-        print('BTC/USD ${:,.2f} ({})'.format(price, now())); return 0
-    if args.once: return launch(config, price, price, 0.0)
-    state = read_state()
-    anchor = float(state.get('anchor_price', price))
-    last_trigger = float(state.get('last_trigger_epoch', 0))
-    if 'anchor_price' not in state:
-        save_state({'anchor_price': anchor, 'anchor_set_at': now()})
-        print('Initialized anchor at ${:,.2f}; watching +/-{:.2f}%'.format(anchor, args.threshold), flush=True)
-    while True:
-        try:
-            price = btc_price()
-            change = (price - anchor) / anchor * 100.0
-            print('[{}] BTC=${:,.2f} anchor=${:,.2f} move={:+.3f}%'.format(now(), price, anchor, change), flush=True)
-            if abs(change) >= args.threshold and time.time() - last_trigger >= args.cooldown:
-                exit_code = launch(config, price, anchor, change)
-                anchor, last_trigger = price, time.time()
-                save_state({'anchor_price': anchor, 'anchor_set_at': now(), 'last_trigger_epoch': last_trigger, 'last_trigger_at': now(), 'last_droid_exit_code': exit_code})
-            time.sleep(args.interval)
-        except KeyboardInterrupt:
-            print('\nStopped.'); return 0
-        except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
-            print('[{}] watcher error: {}; retrying in {}s'.format(now(), exc, args.interval), file=sys.stderr, flush=True)
-            time.sleep(args.interval)
+        for market in watch['markets']: print('{} ${:,.6f}'.format(market['product_id'],fetch_price(market['product_id'])))
+        return 0
+    if args.once: return scan_once(watch,baskets,args.market)
+    if args.market: parser.error('--market is only valid with --once')
+    watch_loop(watch,baskets,args.threshold,args.interval,args.cooldown)
+    return 0
 
-if __name__ == '__main__':
-    raise SystemExit(main())
+if __name__=='__main__':
+    try: raise SystemExit(main())
+    except KeyboardInterrupt: print('\nStopped.'); raise SystemExit(0)
+    except (OSError,ValueError,KeyError,urllib.error.URLError,RuntimeError) as exc:
+        print('error: {}'.format(exc),file=sys.stderr); raise SystemExit(1)
