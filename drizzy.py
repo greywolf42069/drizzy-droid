@@ -117,7 +117,12 @@ def launch(events, baskets):
     command_name = os.environ.get('DRIZZY_DROID_COMMAND','droid')
     executable = shutil.which(command_name) if '/' not in command_name else command_name
     if not executable or ('/' in command_name and not Path(executable).is_file()): raise RuntimeError('Droid CLI not found; install/authenticate it or set DRIZZY_DROID_COMMAND')
-    cmd = [executable,'exec','--auto',os.environ.get('DRIZZY_DROID_AUTO','low'),'--output-format','json']
+    cmd = [executable,'exec','--output-format','json']
+    autonomy = os.environ.get('DRIZZY_DROID_AUTO', '').strip().lower()
+    if autonomy:
+        if autonomy not in ('low', 'medium', 'high'):
+            raise ValueError('DRIZZY_DROID_AUTO must be low, medium, or high')
+        cmd += ['--auto', autonomy]
     model = os.environ.get('DRIZZY_DROID_MODEL')
     if model: cmd += ['--model',model]
     cmd.append(make_prompt(events,baskets))
