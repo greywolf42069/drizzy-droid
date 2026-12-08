@@ -22,7 +22,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest -v
       - name: Validate configuration
-        run: python -c "import drizzy; w,b=drizzy.load_inputs('watchlist.json','basket.json'); print(f'{len(w["markets"])} markets; {len(b)} baskets')"
+        run: python -c 'import drizzy; w,b=drizzy.load_inputs("watchlist.json","basket.json"); print("{} markets; {} baskets".format(len(w["markets"]),len(b)))'
   offline-demo:
     runs-on: ubuntu-latest
     steps:
