@@ -28,10 +28,19 @@ Requires Python 3.10+ and an installed/authenticated Factory Droid CLI.
 
 ```bash
 python3 -m unittest -v
+python3 drizzy.py --demo
 python3 drizzy.py --price
 python3 drizzy.py --status
 python3 drizzy.py
 ```
+
+Run a completely synthetic demonstration without market API calls or Droid CLI:
+
+```bash
+python3 drizzy.py --demo
+```
+
+This writes `runs/demo_event.json` and `runs/demo_prompt.md`; it does not launch an agent or claim to have observed live prices.
 
 Run a manual research pass across all configured markets:
 
@@ -56,7 +65,7 @@ python3 drizzy.py --threshold 4 --interval 60 --cooldown 1800
 - `watchlist.json`: market products, thresholds, basket routes, polling interval, cooldown, max events per run, and daily Droid run cap.
 - `basket.json`: named baskets of products/services and public URLs.
 
-Add or remove markets and baskets by editing these files. The config loader rejects unknown basket routes, duplicate market IDs, invalid thresholds, and non-HTTP(S) URLs.
+Add or remove markets and baskets by editing these files. The config loader rejects unknown basket routes, duplicate market IDs, invalid thresholds, unsafe URL schemes, credentials in URLs, and local/private hosts.
 
 ## Output and history
 
