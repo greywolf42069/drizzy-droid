@@ -27,5 +27,6 @@
   ],
   "poll_interval_seconds": 30,
   "cooldown_seconds": 900,
-  "max_events_per_run": 3
+  "max_events_per_run": 3,
+  "max_runs_per_utc_day": 4
 }
