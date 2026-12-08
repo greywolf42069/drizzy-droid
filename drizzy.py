@@ -83,7 +83,7 @@ def launch(events, baskets):
     if model: cmd += ['--model',model]
     cmd.append(make_prompt(events,baskets))
     RUNS.mkdir(exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     raw = RUNS / ('research-' + stamp + '.json')
     with raw.open('w',encoding='utf-8') as output:
         result = subprocess.run(cmd,cwd=ROOT,stdout=output,stderr=subprocess.STDOUT,check=False)
@@ -107,6 +107,8 @@ def watch_loop(watch,baskets,threshold_override=None,interval_override=None,cool
     interval=interval_override or int(watch.get('poll_interval_seconds',30))
     cooldown=cooldown_override if cooldown_override is not None else int(watch.get('cooldown_seconds',900))
     if interval < 5 or cooldown < 0: raise ValueError('Polling interval must be >=5 and cooldown >=0')
+    daily_cap=int(watch.get('max_runs_per_utc_day',4))
+    if daily_cap < 1: raise ValueError('max_runs_per_utc_day must be >=1')
     initialized=False
     while True:
         events=[]
@@ -124,7 +126,15 @@ def watch_loop(watch,baskets,threshold_override=None,interval_override=None,cool
                 events.append({'product_id':product,'price':price,'anchor_price':anchor,'change_pct':round(change,4),'threshold_pct':threshold,'baskets':market['baskets'],'triggered_at':now(),'trigger':'volatility'})
         if initialized: save_state(state)
         if events:
-            max_events=int(watch.get('max_events_per_run',3)); events=events[:max_events]
+            today=datetime.now(timezone.utc).date().isoformat()
+            todays_runs=sum(1 for run in state.get('events',[]) if str(run.get('recorded_at','')).startswith(today))
+            if todays_runs >= daily_cap:
+                print('[{}] daily Droid run cap reached ({}/{}); holding triggers without spending more credits'.format(now(),todays_runs,daily_cap),flush=True)
+                time.sleep(interval)
+                continue
+            max_events=int(watch.get('max_events_per_run',3))
+            if max_events < 1: raise ValueError('max_events_per_run must be >=1')
+            events=events[:max_events]
             exit_code,raw_name=launch(events,baskets)
             for event in events:
                 entry=markets_state[event['product_id']]; entry.update({'anchor_price':event['price'],'anchor_set_at':now(),'last_trigger_epoch':time.time(),'last_trigger_at':now()})
@@ -142,9 +152,14 @@ def main():
     parser.add_argument('--once',action='store_true',help='Run a manual scan immediately')
     parser.add_argument('--market',help='With --once, scan only BTC-USD, ETH-USD, or SOL-USD')
     parser.add_argument('--price',action='store_true',help='Print current prices for all configured markets')
+    parser.add_argument('--status',action='store_true',help='Print saved anchors and recent trigger history without launching Droid')
     args=parser.parse_args()
     if args.threshold is not None and args.threshold<=0: parser.error('--threshold must be positive')
     watch,baskets=load_inputs(args.watchlist,args.config)
+    if args.status:
+        state=load_state()
+        print(json.dumps({'markets':state.get('markets',{}),'recent_events':state.get('events',[])[-10:]},indent=2))
+        return 0
     if args.price:
         for market in watch['markets']: print('{} ${:,.6f}'.format(market['product_id'],fetch_price(market['product_id'])))
         return 0
