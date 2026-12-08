@@ -181,6 +181,41 @@ def watch_loop(watch,baskets,threshold_override=None,interval_override=None,cool
             save_state(state)
         time.sleep(interval)
 
+
+def build_demo_events(watch):
+    """Build deterministic synthetic triggers without price APIs or Droid."""
+    moves = {'BTC-USD': 1.15, 'ETH-USD': -1.20, 'SOL-USD': 1.10}
+    events = []
+    for market in watch['markets']:
+        product = market['product_id']
+        multiplier = moves.get(product, 1.25)
+        anchor = 100.0
+        change = float(market['threshold_pct']) * multiplier
+        if product == 'ETH-USD':
+            change = -change
+        current = anchor * (1.0 + change / 100.0)
+        events.append({
+            'product_id': product, 'price': round(current, 6), 'anchor_price': anchor,
+            'change_pct': round(change, 4), 'threshold_pct': market['threshold_pct'],
+            'baskets': market['baskets'], 'triggered_at': now(),
+            'trigger': 'synthetic_demo', 'synthetic': True
+        })
+    return events
+
+def write_demo(watch, baskets):
+    events = build_demo_events(watch)
+    RUNS.mkdir(exist_ok=True)
+    payload = {'mode': 'synthetic_demo_only', 'notice': 'No market API or Droid CLI was called.', 'events': events}
+    (RUNS / 'demo_event.json').write_text(json.dumps(payload, indent=2) + '\n', encoding='utf-8')
+    prompt = make_prompt(events, baskets)
+    (RUNS / 'demo_prompt.md').write_text(
+        '# Synthetic Droid prompt preview\n\nThis is a preview only. It was not sent to Droid.\n\n' + prompt + '\n',
+        encoding='utf-8'
+    )
+    print(json.dumps(payload, indent=2))
+    print('Wrote runs/demo_event.json and runs/demo_prompt.md; no network or Droid process was used.')
+    return 0
+
 def main():
     parser=argparse.ArgumentParser(description='Route BTC/ETH/SOL volatility events into targeted Droid research baskets.')
     parser.add_argument('--watchlist',type=Path,default=ROOT/'watchlist.json')
@@ -192,9 +227,12 @@ def main():
     parser.add_argument('--market',help='With --once, scan only BTC-USD, ETH-USD, or SOL-USD')
     parser.add_argument('--price',action='store_true',help='Print current prices for all configured markets')
     parser.add_argument('--status',action='store_true',help='Print saved anchors and recent trigger history without launching Droid')
+    parser.add_argument('--demo',action='store_true',help='Generate synthetic routed events and a prompt preview without network or Droid')
     args=parser.parse_args()
     if args.threshold is not None and args.threshold<=0: parser.error('--threshold must be positive')
     watch,baskets=load_inputs(args.watchlist,args.config)
+    if args.demo:
+        return write_demo(watch,baskets)
     if args.status:
         state=load_state()
         print(json.dumps({'markets':state.get('markets',{}),'recent_events':state.get('events',[])[-10:]},indent=2))
