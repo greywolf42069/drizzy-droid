@@ -1,32 +1,80 @@
 {
-  "items": [
-    {
-      "name": "Everyday laptop",
-      "description": "14-inch laptop, 16GB RAM, 512GB SSD",
-      "urls": [
-        "https://www.bestbuy.com/site/searchpage.jsp?st=14+inch+laptop+16gb+512gb"
-      ]
-    },
-    {
-      "name": "Wireless headphones",
-      "description": "Over-ear wireless noise-cancelling headphones",
-      "urls": [
-        "https://www.bestbuy.com/site/searchpage.jsp?st=wireless+noise+cancelling+headphones"
-      ]
-    },
-    {
-      "name": "Whole-bean coffee",
-      "description": "One-pound bag of medium-roast whole-bean coffee",
-      "urls": [
-        "https://www.target.com/s?searchTerm=whole+bean+coffee"
-      ]
-    },
-    {
-      "name": "Running shoes",
-      "description": "Neutral daily running shoes",
-      "urls": [
-        "https://www.nike.com/w/mens-running-shoes-37v7jznik1zy7ok"
-      ]
-    }
-  ]
+  "baskets": {
+    "retail": [
+      {
+        "name": "Everyday laptop",
+        "description": "14-inch laptop, 16GB RAM, 512GB SSD",
+        "urls": [
+          "https://www.bestbuy.com/site/searchpage.jsp?st=14+inch+laptop+16gb+512gb"
+        ]
+      },
+      {
+        "name": "Wireless headphones",
+        "description": "Over-ear wireless noise-cancelling headphones",
+        "urls": [
+          "https://www.bestbuy.com/site/searchpage.jsp?st=wireless+noise+cancelling+headphones"
+        ]
+      },
+      {
+        "name": "Whole-bean coffee",
+        "description": "One-pound bag of medium-roast whole-bean coffee",
+        "urls": [
+          "https://www.target.com/s?searchTerm=whole+bean+coffee"
+        ]
+      },
+      {
+        "name": "Running shoes",
+        "description": "Neutral daily running shoes",
+        "urls": [
+          "https://www.nike.com/w/mens-running-shoes-37v7jznik1zy7ok"
+        ]
+      }
+    ],
+    "ai_apis": [
+      {
+        "name": "OpenAI API pricing",
+        "description": "Published API input/output pricing and model names",
+        "urls": [
+          "https://openai.com/api/pricing/"
+        ]
+      },
+      {
+        "name": "Anthropic API pricing",
+        "description": "Published API input/output pricing and model names",
+        "urls": [
+          "https://www.anthropic.com/pricing#api"
+        ]
+      },
+      {
+        "name": "Google AI pricing",
+        "description": "Published Gemini API pricing and model names",
+        "urls": [
+          "https://ai.google.dev/gemini-api/docs/pricing"
+        ]
+      }
+    ],
+    "cloud_compute": [
+      {
+        "name": "RunPod GPU pricing",
+        "description": "On-demand GPU hourly pricing by GPU type",
+        "urls": [
+          "https://www.runpod.io/pricing"
+        ]
+      },
+      {
+        "name": "Vast.ai GPU marketplace",
+        "description": "GPU rental marketplace pricing and availability",
+        "urls": [
+          "https://vast.ai/pricing"
+        ]
+      },
+      {
+        "name": "Lambda GPU cloud pricing",
+        "description": "Published GPU cloud hourly pricing",
+        "urls": [
+          "https://lambda.ai/service/gpu-cloud"
+        ]
+      }
+    ]
+  }
 }
