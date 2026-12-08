@@ -16,10 +16,44 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: \${{ matrix.python-version }}
       - name: Compile
         run: python -m compileall -q drizzy.py drizzy_analysis.py test_analysis.py
       - name: Unit tests
         run: python -m unittest -v
       - name: Validate configuration
         run: python -c "import drizzy; w,b=drizzy.load_inputs('watchlist.json','basket.json'); print(f'{len(w[\"markets\"])} markets; {len(b)} baskets')"
+  offline-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate synthetic event and Droid prompt preview
+        run: python drizzy.py --demo
+      - name: Replay two synthetic price observations
+        run: |
+          python drizzy_analysis.py fixtures/demo_scan_1.json
+          python drizzy_analysis.py fixtures/demo_scan_2.json
+      - name: Assert expected demo outputs
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          history = json.loads(Path('runs/history.json').read_text())
+          queue = json.loads(Path('runs/source_candidates.json').read_text())
+          assert len(history) == 2, history
+          assert len(queue) == 1, queue
+          delta = history[-1]['items'][0]['change_pct']
+          assert delta == -8.03, delta
+          assert queue[0]['status'] == 'pending_review', queue
+          assert Path('runs/demo_prompt.md').exists()
+          print(f'PASS: 2 scans, {delta}% synthetic price change, 1 pending source')
+          PY
+      - name: Upload offline demo outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: drizzy-offline-demo
+          path: runs/
+          if-no-files-found: error
