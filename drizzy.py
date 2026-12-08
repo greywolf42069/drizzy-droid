@@ -47,7 +47,7 @@ def prompt_for(config, price, anchor, change):
         'A BTC/USD trigger fired. Trigger price: ${:,.2f}; prior anchor: ${:,.2f}; move: {:+.2f}%; time UTC: {}.\n\n'.format(price, anchor, change, now()) +
         'Visit every configured URL using available browser/web tools. For each item extract the displayed current price, currency, exact variant, source URL, and observation time. '
         'If blocked, login-gated, unavailable, or ambiguous, report that status; never guess. Do not sign in, buy, add to cart, or submit forms. '
-        'Return a Markdown table and a JSON array with name, price, currency, variant, url, observed_at, status.\n\nBasket:\n' + basket
+        'Return ONLY a valid JSON array, with no Markdown fences or prose. Each element must have name, price (number or null), currency, variant, url, observed_at, and status. Use status=available only when a price is visibly confirmed.\n\nBasket:\n' + basket
     )
 
 def launch(config, price, anchor, change):
@@ -66,6 +66,11 @@ def launch(config, price, anchor, change):
     with report.open('w', encoding='utf-8') as output:
         result = subprocess.run(cmd, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, check=False)
     print('[{}] Droid exit={} report={}'.format(now(), result.returncode, report), flush=True)
+    if result.returncode == 0:
+        analyzer = ROOT / 'drizzy_analysis.py'
+        checked = subprocess.run([sys.executable, str(analyzer), str(report)], cwd=ROOT, check=False)
+        if checked.returncode != 0:
+            print('Warning: deterministic analysis failed; raw Droid output retained.', file=sys.stderr)
     return result.returncode
 
 def main():
