@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate Droid price-scan output and compare it with the previous successful scan."""
 from __future__ import annotations
-import argparse, json, re
+import argparse, json, re, math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,16 +34,16 @@ def normalize(rows, source_path):
         try: price = float(price) if price is not None else None
         except (TypeError, ValueError): price = None
         if not name: continue
-        if price is not None and (price < 0 or price != price): price = None
+        if price is not None and (not math.isfinite(price) or price < 0): price = None
         if price is None and status in ("ok", "success", "available"): status = "invalid_price"
         cleaned.append({"name": name, "price": price, "currency": currency,
-                        "variant": str(row.get("variant", "")).strip(), "url": url,
+                        "variant": str(row.get("variant", "")).strip(), "unit": str(row.get("unit", "")).strip(), "notes": str(row.get("notes", "")).strip(), "url": url,
                         "observed_at": str(row.get("observed_at", "")).strip(),
                         "status": status, "source_file": source_path.name})
     return cleaned
 
 def key(row):
-    return (row["name"].casefold(), row["variant"].casefold(), row["currency"])
+    return (row["name"].casefold(), row["variant"].casefold(), row["currency"], row.get("unit", "").casefold())
 
 def main():
     parser = argparse.ArgumentParser()
@@ -80,14 +80,14 @@ def main():
              f"Factory credits reported: {run_meta.get('factory_credits') if run_meta.get('factory_credits') is not None else 'not supplied'}",
              f"Droid duration: {run_meta.get('duration_ms')} ms" if run_meta.get("duration_ms") is not None else "Droid duration: not supplied",
              f"Comparable price moves >= 1%: {len(changes)}", "",
-             "| Item | Current | Previous | Change | Status | Source |",
-             "|---|---:|---:|---:|---|---|"]
+             "| Item | Current | Unit | Previous | Change | Status | Source |",
+             "|---|---:|---|---:|---:|---|---|"]
     for row in rows:
         current = f'{row["price"]:,.2f} {row["currency"]}' if row["price"] is not None else "—"
         old = f'{row["previous_price"]:,.2f} {row["currency"]}' if row["previous_price"] is not None else "—"
         delta = f'{row["change_pct"]:+.2f}%' if row["change_pct"] is not None else "new / no comparable"
         source = f'[{row["url"]}]({row["url"]})' if row["url"] else "—"
-        lines.append(f'| {row["name"]} | {current} | {old} | {delta} | {row["status"]} | {source} |')
+        lines.append(f'| {row["name"]} | {current} | {row.get("unit", "")} | {old} | {delta} | {row["status"]} | {source} |')
     if changes:
         lines += ["", "## Notable changes", ""]
         for row in sorted(changes, key=lambda item: abs(item["change_pct"]), reverse=True):
