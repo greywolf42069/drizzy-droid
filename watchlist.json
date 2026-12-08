@@ -1,0 +1,31 @@
+{
+  "markets": [
+    {
+      "product_id": "BTC-USD",
+      "threshold_pct": 3,
+      "baskets": [
+        "retail"
+      ],
+      "description": "Bitcoin volatility routes to consumer price research"
+    },
+    {
+      "product_id": "ETH-USD",
+      "threshold_pct": 3,
+      "baskets": [
+        "ai_apis"
+      ],
+      "description": "Ethereum volatility routes to AI API pricing research"
+    },
+    {
+      "product_id": "SOL-USD",
+      "threshold_pct": 5,
+      "baskets": [
+        "cloud_compute"
+      ],
+      "description": "Solana volatility routes to cloud GPU pricing research"
+    }
+  ],
+  "poll_interval_seconds": 30,
+  "cooldown_seconds": 900,
+  "max_events_per_run": 3
+}
