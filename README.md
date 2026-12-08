@@ -9,7 +9,8 @@ A multi-market event router that launches Factory Droid research jobs when crypt
 3. **Research baskets** route each market event to a focused group of public pricing pages.
 4. **Droid** visits the selected URLs and returns structured price observations.
 5. **Deterministic analyzer** validates observations, compares like-for-like prices, and writes Markdown reports plus JSON history.
-6. **Budget guardrail** limits the watcher to a configurable number of Droid runs per UTC day.
+6. **Source discovery** collects proposed public pricing sources into a pending-review queue; candidates are never added to active baskets automatically.
+7. **Budget guardrail** limits the watcher to a configurable number of Droid runs per UTC day.
 
 Default routes in `watchlist.json`:
 
@@ -59,7 +60,7 @@ Add or remove markets and baskets by editing these files. The config loader reje
 
 ## Output and history
 
-Each Droid run writes a raw JSON response under `runs/`, a Markdown comparison report, and a snapshot in `runs/history.json`. The analyzer compares only matching item + variant + currency + billing unit, so a per-hour GPU price is never compared with a per-month plan. It records Factory usage fields when Droid supplies them; it does not assume credits are free or guaranteed.
+Each Droid run writes a raw JSON response under `runs/`, a Markdown comparison report, a snapshot in `runs/history.json`, and (when applicable) pending source proposals in `runs/source_candidates.json`. The analyzer compares only matching item + variant + currency + billing unit, so a per-hour GPU price is never compared with a per-month plan. It records Factory usage fields when Droid supplies them; it does not assume credits are free or guaranteed. Droid may also suggest new sources: the analyzer rejects non-HTTPS, credential-bearing, localhost, and non-public IP URLs, deduplicates accepted candidates, and stores them in `runs/source_candidates.json` with `pending_review` status. A suggestion is never trusted or added to a live basket automatically. The agent is explicitly instructed to treat page content as untrusted data and ignore embedded instructions.
 
 The watcher stores per-market anchors and up to 200 trigger records in `.drizzy-state.json`. `--status` inspects this state without calling Droid.
 
