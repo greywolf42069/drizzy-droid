@@ -18,7 +18,7 @@ class RouterTests(unittest.TestCase):
             root=Path(directory)
             (root/'watch.json').write_text(json.dumps({'markets':[{'product_id':'BTC-USD','threshold_pct':3,'baskets':['retail']}]}))
             (root/'basket.json').write_text(json.dumps({'baskets':{'retail':[{'name':'Coffee','urls':['https://example.com']} ]}}))
-            watch,baskets=drizzy.load_inputs(root/'watch.json',root/'basket.json')
+            watch,baskets=drizzy.load_inputs(str(root/'watch.json'),str(root/'basket.json'))
             self.assertEqual(watch['markets'][0]['product_id'],'BTC-USD')
             self.assertIn('retail',baskets)
 
