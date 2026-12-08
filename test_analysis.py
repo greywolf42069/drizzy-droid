@@ -32,6 +32,19 @@ class RouterTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     drizzy.load_inputs(root/'watch.json',root/'basket.json')
 
+    def test_synthetic_demo_routes_without_external_calls(self):
+        watch={'markets':[
+            {'product_id':'BTC-USD','threshold_pct':3,'baskets':['retail']},
+            {'product_id':'ETH-USD','threshold_pct':3,'baskets':['ai_apis']},
+            {'product_id':'SOL-USD','threshold_pct':5,'baskets':['cloud_compute']}
+        ]}
+        events=drizzy.build_demo_events(watch)
+        self.assertEqual([event['product_id'] for event in events],['BTC-USD','ETH-USD','SOL-USD'])
+        self.assertTrue(all(event['synthetic'] for event in events))
+        self.assertGreaterEqual(abs(events[0]['change_pct']),3)
+        self.assertLess(events[1]['change_pct'],0)
+        self.assertGreaterEqual(abs(events[2]['change_pct']),5)
+
     def test_load_inputs_rejects_boolean_threshold(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
